@@ -53,3 +53,5 @@ http://localhost:8888/
 ```
 
 点击 “Generate Map” 会调用 `/run_simulation` 生成新地图与 `simulation_data.js`，并自动刷新回放数据。
+
+![效果图](Pic/动画.gif)
