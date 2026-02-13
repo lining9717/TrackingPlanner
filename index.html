@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tracking Planner - Split View</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #2c3e50;
+            width: 100vw;
+            height: 100vh;
+            display: flex; /* Flex layout for split screen */
+        }
+
+        /* Left Side: Controls */
+        #ui-panel {
+            width: 300px;
+            min-width: 300px;
+            background: #f8f9fa;
+            border-right: 1px solid #ddd;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            box-sizing: border-box;
+            z-index: 10;
+        }
+
+        /* Right Side: Map */
+        #canvas-container {
+            flex-grow: 1;
+            background: #2c3e50; /* Dark background for contrast */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            overflow: hidden; /* No scrollbars */
+        }
+
+        canvas {
+            display: block;
+            background: #e6e6fa;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        h1 {
+            margin: 0 0 20px 0;
+            font-size: 24px;
+            color: #2c3e50;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .row {
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            padding: 10px 15px;
+            font-size: 14px;
+            cursor: pointer;
+            background-color: #fff;
+            color: #333;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            transition: all 0.2s;
+            flex: 1;
+        }
+        button:hover { background-color: #e2e6ea; border-color: #adb5bd; }
+        button:active { transform: translateY(1px); }
+        
+        button.primary {
+            background-color: #3498db;
+            color: white;
+            border-color: #2980b9;
+            font-weight: bold;
+            font-size: 16px;
+            padding: 12px;
+        }
+        button.primary:hover { background-color: #2980b9; }
+        
+        button.action {
+            background-color: #2ecc71;
+            color: white;
+            border-color: #27ae60;
+        }
+        button.action:hover { background-color: #27ae60; }
+
+        button:disabled {
+            background-color: #e9ecef;
+            color: #adb5bd;
+            border-color: #dee2e6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        #status-box {
+            background: #e9ecef;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: monospace;
+            color: #495057;
+            margin-bottom: 20px;
+            border: 1px solid #dee2e6;
+        }
+        #status-label { font-weight: bold; display: block; margin-bottom: 5px; color: #212529; }
+
+        .legend {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            background: white;
+            padding: 15px;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+        }
+        .legend-title { font-weight: bold; margin-bottom: 5px; color: #495057; }
+        .legend-item { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+        .box, .dot { width: 14px; height: 14px; }
+        .dot { border-radius: 50%; }
+        .line { width: 20px; height: 3px; }
+        
+        /* Loading Overlay */
+        #loading {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 100;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+        }
+        .spinner {
+            border: 5px solid rgba(255,255,255,0.3);
+            border-top: 5px solid white;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+    </style>
+</head>
+<body>
+    
+    <div id="loading">
+        <div class="spinner"></div>
+        <div id="loading-text">Generating New Map...</div>
+    </div>
+
+    <!-- Left Panel -->
+    <div id="ui-panel">
+        <h1>Tracking Planner</h1>
+        
+        <div class="controls">
+            <button id="btn-generate" class="primary">Generate Map</button>
+            
+            <div class="row">
+                <button id="btn-play" class="action">Play</button>
+                <button id="btn-reset">Reset</button>
+            </div>
+            
+            <div class="row">
+                <button id="btn-prev">Prev Step</button>
+                <button id="btn-next">Next Step</button>
+            </div>
+        </div>
+
+        <div id="status-box">
+            <span id="status-label">Status:</span>
+            <span id="status">Ready</span>
+        </div>
+
+        <div class="legend">
+            <div class="legend-title">Legend</div>
+            <div class="legend-item"><div class="box" style="background: #e6e6fa; border: 1px solid #ccc;"></div> Free Space</div>
+            <div class="legend-item"><div class="box" style="background: #2c3e50;"></div> Wall / Obstacle</div>
+            <div class="legend-item"><div class="dot" style="background: #3498db;"></div> UAV (Drone)</div>
+            <div class="legend-item"><div class="dot" style="background: #e74c3c;"></div> Target</div>
+            <div class="legend-item"><div class="line" style="background: #f1c40f;"></div> Planned Path</div>
+        </div>
+    </div>
+
+    <!-- Right Panel -->
+    <div id="canvas-container">
+        <canvas id="gridCanvas"></canvas>
+    </div>
+
+    <script>
+        // Global State
+        let simulationData = null;
+        let CELL_SIZE = 15; 
+        
+        // Canvas Setup
+        const container = document.getElementById('canvas-container');
+        const canvas = document.getElementById('gridCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Simulation State
+        let currentStep = 0;
+        let isPlaying = false;
+        let playInterval = null;
+        let mapCanvas = null;
+
+        // Initialize
+        function init() {
+            loadDataAndStart();
+            
+            // Handle Resize
+            window.addEventListener('resize', () => {
+                if (simulationData) {
+                    fitToContainer();
+                    render();
+                }
+            });
+        }
+
+        function showLoading(show, text) {
+            const el = document.getElementById('loading');
+            el.style.display = show ? 'flex' : 'none';
+            if (text) document.getElementById('loading-text').innerText = text;
+        }
+
+        function log(msg) {
+            document.getElementById('status').innerText = msg;
+        }
+
+        async function generateMap() {
+            if (document.getElementById('loading').style.display === 'flex') return;
+            
+            showLoading(true, "Requesting...");
+            stopPlay();
+            
+            // Calculate optimal grid dimensions based on Container Size (Right Panel)
+            // Use 80% of container to leave some margin
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            
+            // Use a reasonable cell size for generation logic
+            const targetCellSize = 15; 
+            
+            let cols = Math.floor((w - 40) / targetCellSize);
+            let rows = Math.floor((h - 40) / targetCellSize);
+            
+            if (cols > 200) cols = 200;
+            if (rows > 200) rows = 200;
+            if (cols < 20) cols = 20;
+            if (rows < 20) rows = 20;
+
+            log(`Generating ${cols}x${rows} map...`);
+
+            try {
+                const controller = new AbortController();
+                const id = setTimeout(() => controller.abort(), 12000); 
+
+                showLoading(true, "Simulating...");
+                const response = await fetch(`/run_simulation?width=${cols}&height=${rows}&t=${new Date().getTime()}`, {
+                    signal: controller.signal
+                });
+                clearTimeout(id);
+
+                if (!response.ok) throw new Error(`Server returned ${response.status}`);
+
+                const resJson = await response.json();
+                
+                if (resJson.status === 'success') {
+                    log("Reloading data...");
+                    showLoading(true, "Loading Data...");
+                    
+                    setTimeout(() => {
+                         loadDataAndStart().then(() => {
+                             showLoading(false);
+                         }).catch(err => {
+                             alert("Load Error: " + err);
+                             showLoading(false);
+                         });
+                    }, 500);
+                } else {
+                    alert("Error: " + resJson.message);
+                    log("Generation failed.");
+                    showLoading(false);
+                }
+            } catch (e) {
+                console.error(e);
+                let msg = e.name === 'AbortError' ? "Request Timed Out" : "Connection Failed";
+                alert(msg + ": " + e.message);
+                showLoading(false);
+            }
+        }
+
+        function loadDataAndStart() {
+            return new Promise((resolve, reject) => {
+                window.simulationData = null;
+                const oldScript = document.getElementById('sim-data-script');
+                if (oldScript) oldScript.remove();
+
+                const script = document.createElement('script');
+                script.id = 'sim-data-script';
+                script.src = `simulation_data.js?t=${new Date().getTime()}`;
+                
+                script.onload = () => {
+                    if (window.simulationData) {
+                        simulationData = window.simulationData;
+                        currentStep = 0;
+                        fitToContainer();
+                        render();
+                        log(`Loaded. Steps: ${simulationData.steps.length}`);
+                        resolve();
+                        startPlay();
+                    } else {
+                        reject("Data format error or empty");
+                    }
+                };
+                
+                script.onerror = () => {
+                    log("No simulation data. Please Generate.");
+                    resolve();
+                };
+
+                document.body.appendChild(script);
+            });
+        }
+
+        // Adjust Canvas to fit Container exactly (Uniform Scaling)
+        function fitToContainer() {
+            if (!simulationData) return;
+
+            const mapW = simulationData.map.width;
+            const mapH = simulationData.map.height;
+            
+            // Available space in right panel (minus some padding)
+            const availW = container.clientWidth - 40;
+            const availH = container.clientHeight - 40;
+            
+            // Calculate scale to fit
+            const scaleX = availW / mapW;
+            const scaleY = availH / mapH;
+            
+            // Uniform scaling: choose min scale
+            CELL_SIZE = Math.min(scaleX, scaleY);
+            // Limit max cell size so small maps don't look huge blocks
+            if (CELL_SIZE > 30) CELL_SIZE = 30;
+            
+            // Set canvas size
+            canvas.width = mapW * CELL_SIZE;
+            canvas.height = mapH * CELL_SIZE;
+            
+            preRenderStaticMap();
+        }
+
+        function preRenderStaticMap() {
+            if (!simulationData) return;
+            
+            mapCanvas = document.createElement('canvas');
+            mapCanvas.width = canvas.width;
+            mapCanvas.height = canvas.height;
+            const mCtx = mapCanvas.getContext('2d');
+            
+            const mapW = simulationData.map.width;
+            const mapH = simulationData.map.height;
+
+            mCtx.fillStyle = '#e6e6fa';
+            mCtx.fillRect(0, 0, mapCanvas.width, mapCanvas.height);
+            
+            mCtx.fillStyle = '#2c3e50';
+            for (let r = 0; r < mapH; r++) {
+                const rowStr = simulationData.map.data[r];
+                for (let c = 0; c < mapW; c++) {
+                    if (rowStr[c] === '#') {
+                        // +0.5 to avoid anti-aliasing gaps
+                        mCtx.fillRect(c * CELL_SIZE, r * CELL_SIZE, CELL_SIZE + 0.5, CELL_SIZE + 0.5);
+                    }
+                }
+            }
+        }
+
+        function toScreen(gridX, gridY) {
+            const mapW = simulationData.map.width;
+            const mapH = simulationData.map.height;
+            const x_bias = Math.floor(mapW / 2);
+            const y_bias = Math.floor(mapH / 2);
+            
+            const col = gridX + x_bias;
+            const row = y_bias - gridY;
+            
+            return {
+                x: col * CELL_SIZE + CELL_SIZE / 2,
+                y: row * CELL_SIZE + CELL_SIZE / 2
+            };
+        }
+
+        function drawPath(path) {
+            if (!path || path.length < 2) return;
+            ctx.beginPath();
+            ctx.strokeStyle = '#f1c40f';
+            ctx.lineWidth = Math.max(2, CELL_SIZE / 3);
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+
+            let first = true;
+            for (const p of path) {
+                const pos = toScreen(p[0], p[1]);
+                if (first) {
+                    ctx.moveTo(pos.x, pos.y);
+                    first = false;
+                } else {
+                    ctx.lineTo(pos.x, pos.y);
+                }
+            }
+            ctx.stroke();
+        }
+
+        function drawEntity(physX, physY, color) {
+            const pos = toScreen(physX, physY);
+            const r = (CELL_SIZE / 2) * 0.8;
+            
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, r, 0, 2 * Math.PI);
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowBlur = 4;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+        }
+
+        function render() {
+            if (!simulationData || !mapCanvas) return;
+            
+            ctx.drawImage(mapCanvas, 0, 0);
+            
+            if (currentStep >= simulationData.steps.length) return;
+            const stepData = simulationData.steps[currentStep];
+            
+            if (stepData.path) drawPath(stepData.path);
+            
+            drawEntity(stepData.uav[0], stepData.uav[1], '#3498db');
+            drawEntity(stepData.target[0], stepData.target[1], '#e74c3c');
+            
+            document.getElementById('status').innerText = `Step: ${stepData.step} / ${simulationData.steps.length - 1}`;
+            
+            document.getElementById('btn-prev').disabled = currentStep <= 0;
+            document.getElementById('btn-next').disabled = currentStep >= simulationData.steps.length - 1;
+        }
+
+        function startPlay() {
+            if (isPlaying) return;
+            if (!simulationData) return;
+            
+            isPlaying = true;
+            document.getElementById('btn-play').innerText = "Pause";
+            document.getElementById('btn-play').classList.remove('action');
+            
+            playInterval = setInterval(() => {
+                if (currentStep < simulationData.steps.length - 1) {
+                    currentStep++;
+                    render();
+                } else {
+                    stopPlay();
+                }
+            }, 80);
+        }
+
+        function stopPlay() {
+            isPlaying = false;
+            document.getElementById('btn-play').innerText = "Play";
+            document.getElementById('btn-play').classList.add('action');
+            clearInterval(playInterval);
+        }
+
+        document.getElementById('btn-play').onclick = () => isPlaying ? stopPlay() : startPlay();
+        document.getElementById('btn-reset').onclick = () => { stopPlay(); currentStep = 0; render(); };
+        document.getElementById('btn-prev').onclick = () => { stopPlay(); if(currentStep>0){currentStep--; render();} };
+        document.getElementById('btn-next').onclick = () => { stopPlay(); if(currentStep<simulationData.steps.length-1){currentStep++; render();} };
+        document.getElementById('btn-generate').onclick = generateMap;
+
+        init();
+    </script>
+</body>
+</html>
