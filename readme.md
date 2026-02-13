@@ -1,4 +1,6 @@
-# Tracking Planner for Windows
+# Tracking-D*Lite算法实现
+
+未知空间中对动态目标的追踪算法Tracking-D*Lite
 
 本项目在 Windows 上通过 MinGW 编译运行，并提供可视化回放与模拟数据生成。
 
