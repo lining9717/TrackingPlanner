@@ -258,4 +258,4 @@ if (old_goal == goal && path_valid) {
 }
 ```
 
-![效果图](Pic/动画2.gif)
+![效果图](Pic/动画3.gif)
