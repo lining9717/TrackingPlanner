@@ -46,6 +46,11 @@ namespace trackingplanner
         //地图
         std::vector<std::vector<int>> graph;
 
+        // 局部地图管理
+        std::vector<std::string> true_map;  // 真实完整地图
+        std::vector<char> explored_map;     // 已探索的地图状态 ('.' 可通行, '#' 障碍, '?' 未知)
+        std::set<int> explored_cells;       // 已探索的格子集合
+
         double eps_max = 1.8;
         double eps = eps_max;
 
@@ -129,5 +134,12 @@ namespace trackingplanner
         // 新增接口
         std::vector<int> getPath() const { return path; }
         int getWidth() const { return width; }
+
+        // 视野和建图相关接口
+        void exploreVision(int current_x, int current_y);  // 探索当前位置视野范围内的地图
+        bool isInVision(int x, int y, int center_x, int center_y) const;  // 判断是否在视野范围内
+        void updateLocalMap(int grid_idx);  // 更新局部地图中某个格子的信息
+        std::vector<char> getExploredMap() const { return explored_map; }  // 获取已探索地图
+        std::set<int> getExploredCells() const { return explored_cells; }  // 获取已探索格子集合
     };
 };

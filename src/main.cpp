@@ -34,9 +34,12 @@ void generateRandomMap(const string& filename, int width, int height, double obs
     out.close();
 }
 
-void saveLog(const vector<string>& mapData, 
-             const vector<pair<pair<int, int>, pair<int, int>>>& history, 
+void saveLog(const vector<string>& mapData,
+             const vector<pair<pair<int, int>, pair<int, int>>>& history,
              const vector<vector<pair<int, int>>>& pathHistory,
+             const vector<vector<char>>& exploredHistory,
+             const vector<set<int>>& exploredCellsHistory,
+             int mapWidth,
              const string& filename) {
     ofstream out(filename);
     if (!out.is_open()) {
@@ -61,7 +64,7 @@ void saveLog(const vector<string>& mapData,
         out << "      \"step\": " << i << ",\n";
         out << "      \"uav\": [" << history[i].first.first << ", " << history[i].first.second << "],\n";
         out << "      \"target\": [" << history[i].second.first << ", " << history[i].second.second << "],\n";
-        
+
         // 保存路径
         out << "      \"path\": [";
         if (i < pathHistory.size()) {
@@ -70,8 +73,29 @@ void saveLog(const vector<string>& mapData,
                 out << "[" << p[j].first << "," << p[j].second << "]" << (j < p.size() - 1 ? "," : "");
             }
         }
+        out << "],\n";
+
+        // 保存已探索的地图状态
+        out << "      \"exploredMap\": \"";
+        if (i < exploredHistory.size()) {
+            for (char c : exploredHistory[i]) {
+                out << c;
+            }
+        }
+        out << "\",\n";
+
+        // 保存已探索的格子集合
+        out << "      \"exploredCells\": [";
+        if (i < exploredCellsHistory.size()) {
+            bool first = true;
+            for (int cell : exploredCellsHistory[i]) {
+                if (!first) out << ",";
+                out << cell;
+                first = false;
+            }
+        }
         out << "]\n";
-        
+
         out << "    }" << (i < history.size() - 1 ? "," : "") << "\n";
     }
 
@@ -199,10 +223,16 @@ void recordStep(const pair<int, int>& currentPos,
                 trackingplanner::TrackingPlanner& planner,
                 const CoordHelper& helper,
                 vector<pair<pair<int, int>, pair<int, int>>>& history,
-                vector<vector<pair<int, int>>>& pathHistory) {
+                vector<vector<pair<int, int>>>& pathHistory,
+                vector<vector<char>>& exploredHistory,
+                vector<set<int>>& exploredCellsHistory) {
     history.push_back({currentPos, targetPos});
     vector<int> gridPath = planner.getPath();
     pathHistory.push_back(buildPhysicalPath(gridPath, helper));
+
+    // 记录当前的探索地图状态
+    exploredHistory.push_back(planner.getExploredMap());
+    exploredCellsHistory.push_back(planner.getExploredCells());
 }
 
 // 依据评分策略移动目标点并更新规划器目标
@@ -302,22 +332,26 @@ int main(int argc, char** argv) {
     pair<int, int> currentPos = uavStart;
     pair<int, int> targetPos = targetStart;
     pair<int, int> lastTargetMove = {0, 0}; // 记录上一次移动方向，用于惯性
-    
+
     vector<pair<pair<int, int>, pair<int, int>>> history;
     vector<vector<pair<int, int>>> pathHistory;
+    vector<vector<char>> exploredHistory;
+    vector<set<int>> exploredCellsHistory;
 
     while (true) {
         // --- 记录当前状态 ---
-        recordStep(currentPos, targetPos, planner, helper, history, pathHistory);
+        recordStep(currentPos, targetPos, planner, helper, history, pathHistory, exploredHistory, exploredCellsHistory);
 
         // --- UAV 移动 ---
         pair<int, int> nextPos = planner.getNextPosition();
-        
+
         if (nextPos.first == GETGOAL) {
             cout << "Reached target!" << endl;
             // 记录最后一步
             history.push_back({targetPos, targetPos});
-            pathHistory.push_back({}); 
+            pathHistory.push_back({});
+            exploredHistory.push_back(planner.getExploredMap());
+            exploredCellsHistory.push_back(planner.getExploredCells());
             break;
         }
         currentPos = nextPos;
@@ -329,14 +363,14 @@ int main(int argc, char** argv) {
         if (steps % 6 != 0) {
              moveTarget(helper, mapData, currentPos, targetPos, lastTargetMove, planner);
         }
-        
+
         steps++;
         if (steps > 1000) { // 增加最大步数限制
             cout << "Max steps reached." << endl;
-            break; 
+            break;
         }
     }
 
-    saveLog(mapData, history, pathHistory, "simulation_data.js");
+    saveLog(mapData, history, pathHistory, exploredHistory, exploredCellsHistory, helper.width, "simulation_data.js");
     return 0;
 }

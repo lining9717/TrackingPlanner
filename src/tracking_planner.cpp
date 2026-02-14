@@ -18,19 +18,24 @@ void trackingplanner::TrackingPlanner::init(const Node &nstart, const Node &ngoa
     x_bias = width / 2;
     y_bias = height / 2;
 
-    // std::cout << "Tracking-D*lite Map: width=" << width << ", height=" << height << std::endl;
+    // 保存真实地图
+    true_map = lab;
+
+    // 初始化探索地图，全部标记为未知
+    explored_map.resize(width * height, '?');
+
+    // 初始化图结构（基于真实地图，但算法只能使用已探索部分）
     graph.resize(width * height);
     map_size = width * height;
     start = width * nstart.second + nstart.first;
     goal = width * ngoal.second + ngoal.first;
-    // std::cout << "Tracking-D*lite start: (" << start % width << ", " << start / width << ")" << std::endl;
-    // std::cout << "Tracking-D*lite goal: (" << goal % width << ", " << goal / width << ")" << std::endl;
 
+    // 构建完整的图结构（用于内部，但只在探索后才能使用）
     for (int i = 0; i < height; ++i)
     {
         for (int j = 0; j < width; ++j)
         {
-            if (lab[i][j] != '.')
+            if (true_map[i][j] != '.')
                 continue;
             int i_new, j_new;
             for (const auto &it : NEIGHTBORS)
@@ -39,21 +44,24 @@ void trackingplanner::TrackingPlanner::init(const Node &nstart, const Node &ngoa
                 j_new = j + it.second;
                 if (i_new > -1 and i_new < height and j_new > -1 and j_new < width)
                 {
-                    if (lab[i_new][j_new] == '.')
+                    if (true_map[i_new][j_new] == '.')
                     {
-                        //每个节点存放与自身相邻的无障碍节点
                         graph[getIndex(i, j)].push_back(getIndex(i_new, j_new));
                     }
                 }
             }
         }
     }
+
+    // 探索起点周围的视野
+    int start_x = getXFromCol(nstart.first);
+    int start_y = getYFromRow(nstart.second);
+    exploreVision(start_x, start_y);
+
     last_start = -1;
-    // 用无穷大填充v值g值
     rhs.resize(map_size, INF);
     g.resize(map_size, INF);
     parents.resize(map_size, -1);
-    // 运行算法
     g[start] = 0;
     OPEN.insert(SetElem(start, getFvalue(start)));
 }
@@ -284,7 +292,13 @@ std::pair<int, int> trackingplanner::TrackingPlanner::getNextPosition()
     {
         start = *(path.rbegin() + 1);
         path.pop_back();
-        return {getXFromCol(start % width), getYFromRow(start / width)};
+
+        // 探索新位置的视野范围
+        int new_x = getXFromCol(start % width);
+        int new_y = getYFromRow(start / width);
+        exploreVision(new_x, new_y);
+
+        return {new_x, new_y};
     }
     bool path_ready = false;
     if (old_goal == goal && !path_valid)
@@ -321,12 +335,18 @@ std::pair<int, int> trackingplanner::TrackingPlanner::getNextPosition()
         std::cout << "Get target!" << std::endl;
         return {GETGOAL, GETGOAL};
     }
+
+    // 探索新位置的视野范围
+    int new_x = getXFromCol(start % width);
+    int new_y = getYFromRow(start / width);
+    exploreVision(new_x, new_y);
+
     updateFvalues(OPEN);
     step1();
     step2();
     step3();
     step4();
-    return {getXFromCol(start % width), getYFromRow(start / width)};
+    return {new_x, new_y};
 }
 
 void trackingplanner::TrackingPlanner::updateNextTarget(int x, int y)
@@ -359,4 +379,66 @@ int trackingplanner::TrackingPlanner::getRowFromCoordinate(int y)
     if (y_bias - y < 0 or y_bias - y >= height)
         printf("[ERROR] Y out of bound\n");
     return y_bias - y;
+}
+
+// 判断某个位置是否在视野范围内（使用曼哈顿距离）
+bool trackingplanner::TrackingPlanner::isInVision(int x, int y, int center_x, int center_y) const
+{
+    int dist = abs(x - center_x) + abs(y - center_y);
+    return dist <= VISION_RANGE;
+}
+
+// 探索当前位置视野范围内的地图
+void trackingplanner::TrackingPlanner::exploreVision(int current_x, int current_y)
+{
+    int center_col = getColFromCoordinate(current_x);
+    int center_row = getRowFromCoordinate(current_y);
+
+    // 遍历视野范围内的所有格子
+    for (int row = 0; row < height; ++row)
+    {
+        for (int col = 0; col < width; ++col)
+        {
+            int x = getXFromCol(col);
+            int y = getYFromRow(row);
+
+            // 检查是否在视野范围内
+            if (isInVision(x, y, current_x, current_y))
+            {
+                int idx = row * width + col;
+
+                // 如果这个格子还未被探索过
+                if (explored_map[idx] == '?')
+                {
+                    // 更新探索地图
+                    explored_map[idx] = true_map[row][col];
+                    explored_cells.insert(idx);
+
+                    // 如果发现了新的可通行区域，更新lab（算法使用的地图）
+                    if (true_map[row][col] == '.')
+                    {
+                        lab[row][col] = '.';
+                    }
+                    else
+                    {
+                        lab[row][col] = '#';
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 更新局部地图中某个格子的信息（当发现新障碍物时）
+void trackingplanner::TrackingPlanner::updateLocalMap(int grid_idx)
+{
+    int row = grid_idx / width;
+    int col = grid_idx % width;
+
+    if (row >= 0 && row < height && col >= 0 && col < width)
+    {
+        explored_map[grid_idx] = true_map[row][col];
+        explored_cells.insert(grid_idx);
+        lab[row][col] = true_map[row][col];
+    }
 }

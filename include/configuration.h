@@ -26,3 +26,6 @@ const std::vector<Direction> init_uavs_direction{FRONT, LEFT, BACK, RIGHT};
 
 const int BATTERY_THRESHOLD = 30;
 const int FULL_BATTERY = 100;
+
+// 视野范围设置
+const int VISION_RANGE = 15; // 无人机视野半径（曼哈顿距离）

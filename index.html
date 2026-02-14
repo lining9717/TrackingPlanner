@@ -190,9 +190,11 @@
             <div class="legend-title">Legend</div>
             <div class="legend-item"><div class="box" style="background: #e6e6fa; border: 1px solid #ccc;"></div> Free Space</div>
             <div class="legend-item"><div class="box" style="background: #2c3e50;"></div> Wall / Obstacle</div>
+            <div class="legend-item"><div class="box" style="background: #95a5a6;"></div> Unexplored</div>
             <div class="legend-item"><div class="dot" style="background: #3498db;"></div> UAV (Drone)</div>
             <div class="legend-item"><div class="dot" style="background: #e74c3c;"></div> Target</div>
             <div class="legend-item"><div class="line" style="background: #f1c40f;"></div> Planned Path</div>
+            <div class="legend-item"><div class="box" style="background: rgba(52, 152, 219, 0.15); border: 2px dashed #3498db;"></div> Vision Range</div>
         </div>
     </div>
 
@@ -365,24 +367,25 @@
 
         function preRenderStaticMap() {
             if (!simulationData) return;
-            
+
             mapCanvas = document.createElement('canvas');
             mapCanvas.width = canvas.width;
             mapCanvas.height = canvas.height;
             const mCtx = mapCanvas.getContext('2d');
-            
+
             const mapW = simulationData.map.width;
             const mapH = simulationData.map.height;
 
+            // 填充背景色（自由空间）
             mCtx.fillStyle = '#e6e6fa';
             mCtx.fillRect(0, 0, mapCanvas.width, mapCanvas.height);
-            
+
+            // 绘制真实地图的障碍物
             mCtx.fillStyle = '#2c3e50';
             for (let r = 0; r < mapH; r++) {
                 const rowStr = simulationData.map.data[r];
                 for (let c = 0; c < mapW; c++) {
                     if (rowStr[c] === '#') {
-                        // +0.5 to avoid anti-aliasing gaps
                         mCtx.fillRect(c * CELL_SIZE, r * CELL_SIZE, CELL_SIZE + 0.5, CELL_SIZE + 0.5);
                     }
                 }
@@ -428,32 +431,113 @@
         function drawEntity(physX, physY, color) {
             const pos = toScreen(physX, physY);
             const r = (CELL_SIZE / 2) * 0.8;
-            
+
             ctx.beginPath();
             ctx.arc(pos.x, pos.y, r, 0, 2 * Math.PI);
             ctx.fillStyle = color;
             ctx.fill();
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 1;
             ctx.shadowColor = 'rgba(0,0,0,0.5)';
             ctx.shadowBlur = 4;
             ctx.stroke();
             ctx.shadowBlur = 0;
         }
 
+        // 绘制视野范围
+        function drawVisionRange(centerX, centerY, visionRange) {
+            const mapW = simulationData.map.width;
+            const mapH = simulationData.map.height;
+            const x_bias = Math.floor(mapW / 2);
+            const y_bias = Math.floor(mapH / 2);
+
+            ctx.fillStyle = 'rgba(52, 152, 219, 0.15)';
+            ctx.strokeStyle = '#3498db';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+
+            // 遍历视野范围内的所有格子
+            for (let dy = -visionRange; dy <= visionRange; dy++) {
+                for (let dx = -visionRange; dx <= visionRange; dx++) {
+                    const dist = Math.abs(dx) + Math.abs(dy);
+                    if (dist <= visionRange) {
+                        const gridX = centerX + dx;
+                        const gridY = centerY + dy;
+
+                        const col = gridX + x_bias;
+                        const row = y_bias - gridY;
+
+                        if (row >= 0 && row < mapH && col >= 0 && col < mapW) {
+                            ctx.fillRect(col * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                        }
+                    }
+                }
+            }
+
+            ctx.setLineDash([]);
+        }
+
+        // 绘制已探索地图
+        function drawExploredMap(exploredMap) {
+            if (!exploredMap) return;
+
+            const mapW = simulationData.map.width;
+            const mapH = simulationData.map.height;
+
+            // 绘制未探索区域（灰色覆盖）
+            ctx.fillStyle = '#95a5a6';
+            for (let r = 0; r < mapH; r++) {
+                for (let c = 0; c < mapW; c++) {
+                    const idx = r * mapW + c;
+                    if (idx < exploredMap.length && exploredMap[idx] === '?') {
+                        ctx.fillRect(c * CELL_SIZE, r * CELL_SIZE, CELL_SIZE + 0.5, CELL_SIZE + 0.5);
+                    }
+                }
+            }
+
+            // 绘制已探索的障碍物
+            ctx.fillStyle = '#2c3e50';
+            for (let r = 0; r < mapH; r++) {
+                for (let c = 0; c < mapW; c++) {
+                    const idx = r * mapW + c;
+                    if (idx < exploredMap.length && exploredMap[idx] === '#') {
+                        ctx.fillRect(c * CELL_SIZE, r * CELL_SIZE, CELL_SIZE + 0.5, CELL_SIZE + 0.5);
+                    }
+                }
+            }
+        }
+
         function render() {
             if (!simulationData || !mapCanvas) return;
-            
-            ctx.drawImage(mapCanvas, 0, 0);
-            
+
+            // 清空画布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 绘制背景（自由空间）
+            ctx.fillStyle = '#e6e6fa';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
             if (currentStep >= simulationData.steps.length) return;
             const stepData = simulationData.steps[currentStep];
-            
+
+            // 绘制已探索的地图
+            if (stepData.exploredMap) {
+                drawExploredMap(stepData.exploredMap);
+            }
+
+            // 绘制视野范围
+            const VISION_RANGE = 15; // 与 C++ 代码中的 VISION_RANGE 保持一致
+            drawVisionRange(stepData.uav[0], stepData.uav[1], VISION_RANGE);
+
+            // 绘制路径
             if (stepData.path) drawPath(stepData.path);
-            
+
+            // 绘制实体
             drawEntity(stepData.uav[0], stepData.uav[1], '#3498db');
             drawEntity(stepData.target[0], stepData.target[1], '#e74c3c');
-            
+
             document.getElementById('status').innerText = `Step: ${stepData.step} / ${simulationData.steps.length - 1}`;
-            
+
             document.getElementById('btn-prev').disabled = currentStep <= 0;
             document.getElementById('btn-next').disabled = currentStep >= simulationData.steps.length - 1;
         }
