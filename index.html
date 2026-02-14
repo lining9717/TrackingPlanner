@@ -409,13 +409,34 @@
 
         function drawPath(path) {
             if (!path || path.length < 2) return;
+
+            // 绘制路径外边框（黑色描边，增加对比度）
             ctx.beginPath();
-            ctx.strokeStyle = '#f1c40f';
-            ctx.lineWidth = Math.max(2, CELL_SIZE / 3);
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+            ctx.lineWidth = Math.max(4, CELL_SIZE / 2.5);
             ctx.lineJoin = 'round';
             ctx.lineCap = 'round';
 
             let first = true;
+            for (const p of path) {
+                const pos = toScreen(p[0], p[1]);
+                if (first) {
+                    ctx.moveTo(pos.x, pos.y);
+                    first = false;
+                } else {
+                    ctx.lineTo(pos.x, pos.y);
+                }
+            }
+            ctx.stroke();
+
+            // 绘制路径主体（黄色）
+            ctx.beginPath();
+            ctx.strokeStyle = '#f39c12';  // 更鲜艳的橙黄色
+            ctx.lineWidth = Math.max(3, CELL_SIZE / 3);
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+
+            first = true;
             for (const p of path) {
                 const pos = toScreen(p[0], p[1]);
                 if (first) {
@@ -529,10 +550,12 @@
             const VISION_RANGE = 15; // 与 C++ 代码中的 VISION_RANGE 保持一致
             drawVisionRange(stepData.uav[0], stepData.uav[1], VISION_RANGE);
 
-            // 绘制路径
-            if (stepData.path) drawPath(stepData.path);
+            // 绘制路径（在视野范围之后，确保可见）
+            if (stepData.path && stepData.path.length > 0) {
+                drawPath(stepData.path);
+            }
 
-            // 绘制实体
+            // 绘制实体（最后绘制，确保在最上层）
             drawEntity(stepData.uav[0], stepData.uav[1], '#3498db');
             drawEntity(stepData.target[0], stepData.target[1], '#e74c3c');
 

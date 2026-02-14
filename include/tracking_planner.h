@@ -50,6 +50,7 @@ namespace trackingplanner
         std::vector<std::string> true_map;  // 真实完整地图
         std::vector<char> explored_map;     // 已探索的地图状态 ('.' 可通行, '#' 障碍, '?' 未知)
         std::set<int> explored_cells;       // 已探索的格子集合
+        std::vector<int> visit_count;       // 记录每个格子的访问次数，用于避免死循环
 
         double eps_max = 1.8;
         double eps = eps_max;
@@ -141,5 +142,6 @@ namespace trackingplanner
         void updateLocalMap(int grid_idx);  // 更新局部地图中某个格子的信息
         std::vector<char> getExploredMap() const { return explored_map; }  // 获取已探索地图
         std::set<int> getExploredCells() const { return explored_cells; }  // 获取已探索格子集合
+        std::pair<int, int> exploreTowardsGoal();  // 当找不到路径时，朝目标方向探索移动
     };
 };
